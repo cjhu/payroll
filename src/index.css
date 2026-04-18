@@ -1,0 +1,18 @@
+@import "tailwindcss";
+
+.print-only {
+  display: none;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  .print-only {
+    display: block;
+  }
+  @page {
+    size: A4;
+    margin: 12mm 15mm;
+  }
+}
