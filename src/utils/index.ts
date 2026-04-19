@@ -46,29 +46,31 @@ function recalcStandard(pc: Paycheck, employee: Employee): Paycheck {
     : pc.earnings.filter(e => !e.isAutoCalculated).reduce((s, e) => s + e.value, 0)
 
   const personalDays = getAttDays(pc.attendanceFields, '事假')
+  const unpaidDays = getAttDays(pc.attendanceFields, '無薪假')
+  const absentDays = personalDays + unpaidDays
 
-  // 全勤獎金 adjustment based on 事假
-  // Find the employee profile default for 全勤獎金
+  // 全勤獎金 adjustment based on 事假 + 無薪假
   const attendanceBonusSf = employee.standardFields.find(sf => {
-    const entry = pc.earnings.find(e => e.fieldDefinitionId === sf.fieldDefinitionId && e.label === '全勤獎金')
-    return !!entry
+    return pc.earnings.some(e => e.fieldDefinitionId === sf.fieldDefinitionId && e.label === '全勤獎金')
   })
   const attendanceBonusDefault = attendanceBonusSf?.defaultValue ?? 0
 
+  const absentLabel = [personalDays > 0 ? `事假${personalDays}日` : '', unpaidDays > 0 ? `無薪假${unpaidDays}日` : ''].filter(Boolean).join('＋')
+
   let earnings = pc.earnings.map(e => {
-    if (e.label !== '全勤獎金' || e.isAutoCalculated) return e
+    if (e.label !== '全勤獎金') return e
     if (attendanceBonusDefault === 0) return e
 
-    if (personalDays >= 2) {
-      notes.push(`事假達 ${personalDays} 日（≥2日），全勤獎金歸零（原 ${attendanceBonusDefault.toLocaleString()}）`)
-      return { ...e, value: 0, isAutoCalculated: true, formulaDisplay: `事假 ≥ 2日，全勤獎金 = 0` }
+    if (absentDays >= 2) {
+      notes.push(`${absentLabel}（合計 ≥ 2日），全勤獎金歸零（原 ${attendanceBonusDefault.toLocaleString()}）`)
+      return { ...e, value: 0, isAutoCalculated: true, formulaDisplay: `${absentLabel} ≥ 2日，全勤獎金 = 0` }
     }
-    if (personalDays >= 1) {
+    if (absentDays >= 1) {
       const half = Math.round(attendanceBonusDefault / 2)
-      notes.push(`事假 ${personalDays} 日（1日），全勤獎金減半：${attendanceBonusDefault.toLocaleString()} × 50% = ${half.toLocaleString()}`)
-      return { ...e, value: half, isAutoCalculated: true, formulaDisplay: `事假 1日，${attendanceBonusDefault.toLocaleString()} × 50%` }
+      notes.push(`${absentLabel}（合計1日），全勤獎金減半：${attendanceBonusDefault.toLocaleString()} × 50% = ${half.toLocaleString()}`)
+      return { ...e, value: half, isAutoCalculated: true, formulaDisplay: `${absentLabel}，${attendanceBonusDefault.toLocaleString()} × 50%` }
     }
-    // No personal leave — restore full value
+    // No absent days — restore full value
     return { ...e, value: attendanceBonusDefault, isAutoCalculated: undefined, formulaDisplay: undefined }
   })
 
@@ -136,11 +138,13 @@ function recalcDaily(pc: Paycheck, employee: Employee): Paycheck {
   const subsidyFormula = `${subsidyRate.toLocaleString()}/日 × ${subsidyDays}日`
   if (subsidyDays > 0) notes.push(`工作補助：${subsidyRate.toLocaleString()}/日 × ${subsidyDays}日（日數${workDays}＋特休${annualDays}）= ${subsidyValue.toLocaleString()}`)
 
-  // 全勤獎金 adjustment based on 事假
+  // 全勤獎金 adjustment based on 事假 + 無薪假
   const attendanceBonusSf = employee.standardFields.find(sf => {
     return pc.earnings.some(e => e.fieldDefinitionId === sf.fieldDefinitionId && e.label === '全勤獎金')
   })
   const attendanceBonusDefault = attendanceBonusSf?.defaultValue ?? 0
+  const absentDays = personalDays + unpaidDays
+  const absentLabel = [personalDays > 0 ? `事假${personalDays}日` : '', unpaidDays > 0 ? `無薪假${unpaidDays}日` : ''].filter(Boolean).join('＋')
 
   let earnings = pc.earnings.map(e => {
     if (e.isAutoCalculated && e.label === '底薪') {
@@ -150,15 +154,15 @@ function recalcDaily(pc: Paycheck, employee: Employee): Paycheck {
       return { ...e, value: subsidyValue, formulaDisplay: subsidyFormula }
     }
     // 全勤獎金 rule
-    if (e.label === '全勤獎金' && !e.isAutoCalculated && attendanceBonusDefault > 0) {
-      if (personalDays >= 2) {
-        notes.push(`事假達 ${personalDays} 日（≥2日），全勤獎金歸零（原 ${attendanceBonusDefault.toLocaleString()}）`)
-        return { ...e, value: 0, isAutoCalculated: true, formulaDisplay: `事假 ≥ 2日，全勤獎金 = 0` }
+    if (e.label === '全勤獎金' && attendanceBonusDefault > 0) {
+      if (absentDays >= 2) {
+        notes.push(`${absentLabel}（合計 ≥ 2日），全勤獎金歸零（原 ${attendanceBonusDefault.toLocaleString()}）`)
+        return { ...e, value: 0, isAutoCalculated: true, formulaDisplay: `${absentLabel} ≥ 2日，全勤獎金 = 0` }
       }
-      if (personalDays >= 1) {
+      if (absentDays >= 1) {
         const half = Math.round(attendanceBonusDefault / 2)
-        notes.push(`事假 ${personalDays} 日（1日），全勤獎金減半：${attendanceBonusDefault.toLocaleString()} × 50% = ${half.toLocaleString()}`)
-        return { ...e, value: half, isAutoCalculated: true, formulaDisplay: `事假 1日，${attendanceBonusDefault.toLocaleString()} × 50%` }
+        notes.push(`${absentLabel}（合計1日），全勤獎金減半：${attendanceBonusDefault.toLocaleString()} × 50% = ${half.toLocaleString()}`)
+        return { ...e, value: half, isAutoCalculated: true, formulaDisplay: `${absentLabel}，${attendanceBonusDefault.toLocaleString()} × 50%` }
       }
       return { ...e, value: attendanceBonusDefault, isAutoCalculated: undefined, formulaDisplay: undefined }
     }
